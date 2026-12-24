@@ -1,71 +1,22 @@
 name: Build Pickup
 on: [push, workflow_dispatch]
-
 permissions:
   contents: write
-
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-
-      - name: Select and unpack Android project
-        shell: bash
-        run: |
-          set -euo pipefail
-          ZIP_FILE="$(find . -maxdepth 1 -type f -regextype posix-extended \
-            -regex './pickup-v[0-9]+([.][0-9]+)*[.]zip' -printf '%f\\n' | sort -V | tail -n 1)"
-          if [ -z "$ZIP_FILE" ]; then
-            echo "No pickup-vN.zip file found in the repository root."
-            exit 1
-          fi
-          echo "Building from $ZIP_FILE"
-          rm -rf app
-          mkdir app
-          unzip -q "$ZIP_FILE" -d app
-          test -f app/build.gradle
-
-      - name: Assemble debug APK
-        run: gradle -p app assembleDebug --no-daemon --stacktrace
-
-      # Always make the APK available from the Actions run, even if publishing
-      # a GitHub Release encounters a separate problem.
-      - name: Upload APK as workflow artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: Pickup-APK
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: Publish APK to GitHub Releases
-        env:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.9' }
+      - env:
           GH_TOKEN: ${{ github.token }}
-        shell: bash
         run: |
-          set -euo pipefail
-          APK="$(find app/build/outputs/apk -type f -name '*.apk' | head -n 1)"
-          if [ -z "$APK" ]; then
-            echo "No APK was produced."
-            find app/build/outputs -maxdepth 5 -type f -print || true
-            exit 1
-          fi
-          TAG="pickup-build-${GITHUB_RUN_ID}"
-          echo "Publishing $APK as release $TAG"
-          gh release create "$TAG" "$APK" \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "Pickup build ${GITHUB_RUN_NUMBER}" \
-            --notes "Debug APK built from the latest pickup source ZIP."
+          Z=$(ls pickup-v*.zip | sort -V | tail -1)
+          echo "Building $Z"
+          unzip -o "$Z" -d app
+          (cd app && gradle assembleDebug --no-daemon)
+          cp app/build/outputs/apk/debug/*.apk Pickup.apk
+          gh release create "v${{ github.run_number }}" Pickup.apk --title "Pickup from $Z" --notes "Install on Android" 
