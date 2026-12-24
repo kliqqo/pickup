@@ -11,7 +11,12 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.9' }
-      - run: unzip -o pickup-android.zip -d app && cd app && gradle assembleDebug --no-daemon && cp build/outputs/apk/debug/*.apk ../Pickup.apk
-      - run: gh release create "v${{ github.run_number }}" Pickup.apk --title "Pickup ${{ github.run_number }}" --notes "Install on Android"
-        env:
+      - env:
           GH_TOKEN: ${{ github.token }}
+        run: |
+          Z=$(ls pickup-v*.zip | sort -V | tail -1)
+          echo "Building $Z"
+          unzip -o "$Z" -d app
+          (cd app && gradle assembleDebug --no-daemon)
+          cp app/build/outputs/apk/debug/*.apk Pickup.apk
+          gh release create "v${{ github.run_number }}" Pickup.apk --title "Pickup from $Z" --notes "Install on Android"
